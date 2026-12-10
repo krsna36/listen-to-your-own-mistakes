@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this code or data, please cite it as below."
+title: "Listen to Your Own Mistakes: Why World-Model Planners Trigger Better on Their Own Errors, Not a Better Predictor's"
+type: software
+authors:
+  - family-names: "Sathi"
+    given-names: "Sai Krishna Reddy"
+    affiliation: "IBM Research, India"
+    website: "https://github.com/krsna36"
+version: "0.1.0"
+license: MIT
+repository-code: "https://github.com/krsna36/listen-to-your-own-mistakes"
+# date-released, doi, preferred-citation and venue: to be added when the paper is public

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bpwa"
+version = "0.1.0"
+description = "Alarms for cached-plan world-model planners: signals, fitting, executor, matched-plan tuning, SHUF replays, statistics."
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Sai Krishna Reddy Sathi"}]
+dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.0"]
+test = ["pytest>=7", "torch>=2.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
