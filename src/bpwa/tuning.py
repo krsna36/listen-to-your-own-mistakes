@@ -81,3 +81,24 @@ def match(grid_a: Sequence[Tuple[float, float]], grid_a2: Sequence[Tuple[float, 
         ip = interpolate(list(grid_a) + list(grid_a2), target)
         used_a2 = True
     return dict(ip, a2=used_a2, plans=float(target) if ip["matched"] else ip["plans_interp"], on_target=bool(ip["matched"]))
+
+
+def tune_threshold(env, planner, alarm_factory, tune_eps: Sequence[int], target_plans: float,
+                   step0_signal: Sequence[float], levels: Sequence[float] = LEVELS,
+                   T: int = 500, hc: int = 6, g_min: int = 1) -> dict:
+    """Tune an alarm's threshold theta on `tune_eps` to match `target_plans` mean replans/episode.
+
+    Uses percentiles of `step0_signal` (computed offline from fixed-clock residuals) as candidate thresholds,
+    evaluates mean plan counts on `tune_eps`, and log-interpolates to `target_plans` (using no rewards).
+    """
+    from .executor import run_episode
+
+    cands = sorted(set(round(pct(step0_signal, q), 5) for q in levels if pct(step0_signal, q) > 0))
+    if not cands:
+        raise ValueError("step0_signal produced no positive candidate thresholds")
+    grid = []
+    for th in cands:
+        plans = [run_episode(env, planner, ep, alarm=alarm_factory(), theta=th, T=T, hc=hc, g_min=g_min).nplan for ep in tune_eps]
+        grid.append((float(th), float(sum(plans) / len(plans))))
+    res = interpolate(grid, target=target_plans, log_scale=True)
+    return dict(theta=float(res["par"]), matched=bool(res["matched"]), grid=grid, bracket=res["bracket"])

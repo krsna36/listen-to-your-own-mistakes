@@ -197,11 +197,12 @@ class Episode:
     plan_t: List[int]
     signal: List[Optional[float]] = field(default_factory=list)
     reward: List[float] = field(default_factory=list)
+    errors: Optional[np.ndarray] = None
 
 
 def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = None, theta: Optional[float] = None,
                 clock: Optional[int] = None, gaps: Optional[Sequence[int]] = None, T: int = T_EP, hc: int = HC,
-                g_min: int = 1) -> Episode:
+                g_min: int = 1, log_errors: bool = False) -> Episode:
     """One episode of the cached-plan executor.
 
     Exactly one of three modes:
@@ -209,6 +210,8 @@ def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = No
       clock = k     : replan every k ticks (the offline fixed cadence)
       gaps          : replay a schedule (the SHUF / PROF arm): plan at t = 0, then after gaps[(nplan - 1) % len(gaps)] ticks
     g_min >= 1 enforces a minimum inter-event time (MIET); g_min = 1 is the unconstrained ET-MPC rule.
+    Set log_errors=True to return the (T, d) float64 open-loop residual array (NaN at age 0) in Episode.errors,
+    ready to pass straight into :func:`bpwa.fit.fit_pnse`.
     """
     if sum(x is not None for x in (alarm, clock, gaps)) != 1:
         raise ValueError("exactly one of alarm, clock, gaps")
@@ -217,11 +220,19 @@ def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = No
     if g_min < 1:
         raise ValueError("g_min must be >= 1")
     obs = env.reset(ep)
-    cache = prev = None
+    cache = prev = preds = None
     age, nplan = 0, 0
     plan_t, sig, rew = [], [], []
+    err_buf: Optional[np.ndarray] = None
     for t in range(T):
         z = np.asarray(planner.encode(obs), dtype=np.float64).reshape(-1)
+        if log_errors:
+            if err_buf is None:
+                err_buf = np.full((T, z.shape[0]), np.nan, dtype=np.float64)
+            if cache is not None and preds is not None and age > 0:
+                e_vec = S.error_vector(z, preds, age)
+                if e_vec is not None:
+                    err_buf[t] = e_vec
         s = alarm.read(z, age) if (alarm is not None and cache is not None) else None
         if clock is not None:
             cap = clock
@@ -234,6 +245,7 @@ def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = No
         sig.append(s)
         if need:
             cache, prev, preds = planner.plan(obs, t == 0, prev, max(age, 1))
+            preds = np.asarray(preds, dtype=np.float64)
             age, nplan = 0, nplan + 1
             plan_t.append(t)
             if alarm is not None:
@@ -244,4 +256,4 @@ def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = No
         obs, r = env.step(act, t)
         rew.append(float(r))
         age += 1
-    return Episode(ret=float(np.sum(rew)), nplan=nplan, plan_t=plan_t, signal=sig, reward=rew)
+    return Episode(ret=float(np.sum(rew)), nplan=nplan, plan_t=plan_t, signal=sig, reward=rew, errors=err_buf)

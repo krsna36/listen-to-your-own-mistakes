@@ -119,21 +119,33 @@ To also verify tick-by-tick signal reconstruction against stored TD-MPC2 logs, p
 BPWA_TDMPC2_CKPT=/path/to/hopper-hop-2.pt pytest tests/test_stored_records.py -v
 ```
 
-### Minimal PNSE Usage (10 Lines)
+### Minimal PNSE Usage (Full 4-Step Workflow)
 
-Fit $\hat{M}$ once from offline fixed-clock rollout errors `E_episodes` (list of `(T, d)` arrays with `NaN` at age 0), check offline norm alignment $\rho_M$, and drop `PNSEAlarm` straight into any cached-plan loop:
+Run the self-contained CPU demo (`examples/quickstart_pnse.py`, ~1 second) or drop the 4-step workflow straight into your own world-model planner (`encode(obs) -> z` and `plan(obs, ...) -> (actions, prev, preds)`):
+
+```bash
+python examples/quickstart_pnse.py
+```
 
 ```python
-from bpwa import fit_pnse, norm_alignment_rho, PNSEAlarm, run_episode
+import numpy as np
+from bpwa import fit_pnse, norm_alignment_rho, pnse, PNSEAlarm, run_episode, tune_threshold
 
-# 1. Offline fit on fixed-clock logs (zero rewards, zero labels, zero retraining)
-fit = fit_pnse(E_episodes, plan_ticks_by_ep)         # ridge M predicting e_{t+1} ~ M e_t
-M = fit["M"]
-print(f"Offline norm alignment rho_M = {norm_alignment_rho(M, E_episodes):.3f}")
+# 1. Collect offline fixed-clock residual logs (zero rewards, zero labels)
+logs = [run_episode(env, planner, ep, clock=3, hc=6, log_errors=True) for ep in range(40)]
+E_list, pt_list = [e.errors for e in logs], [e.plan_t for e in logs]
 
-# 2. Online deployment: one matrix-vector multiply per tick (optional MIET g_min >= 1)
-alarm = PNSEAlarm(M=M)                               # score = ||M @ (z_t - zhat_own)||_2
-episode = run_episode(env, planner, ep=0, alarm=alarm, theta=0.29067, g_min=1, hc=6)
+# 2. Fit lag-1 persistence map M and check offline norm alignment rho_M
+M = fit_pnse(E_list, pt_list)["M"]
+print(f"Offline norm alignment rho_M = {norm_alignment_rho(M, E_list):.3f}")
+
+# 3. Tune threshold theta to match your target replanning budget (no rewards used)
+valid_e = np.concatenate([E[~np.isnan(E[:, 0])] for E in E_list], axis=0)
+theta = tune_threshold(env, planner, lambda: PNSEAlarm(M=M), tune_eps=range(100, 130),
+                       target_plans=178, step0_signal=[pnse(v, M) for v in valid_e])["theta"]
+
+# 4. Deploy online: one matrix-vector multiply per tick (optional MIET g_min >= 1)
+episode = run_episode(env, planner, ep=200, alarm=PNSEAlarm(M=M), theta=theta, g_min=1, hc=6)
 print(f"Return: {episode.ret:.1f} using {episode.nplan} plans")
 ```
 
@@ -157,9 +169,10 @@ Paper figures (`media/fig1_hero.png`, `media/fig2_cross_family.png`, `media/fig3
 
 ```text
 src/bpwa/       Core library: PNSE, quadratic/NIS/AdaReP/CUSUM/PF triggers, ridge persistence fit &
-                norm_alignment_rho diagnostic, cached-plan executor (with MIET g_min), matched-budget
-                tuning, PROF_X / SHUF_X decomposition, paired bootstrap & REML statistics, and
-                world-model adapters (TD-MPC2, PlaNet, JEPA-WM, DINO-WM, LeWM).
+                norm_alignment_rho diagnostic, cached-plan executor (with MIET g_min & log_errors),
+                matched-budget tuning (tune_threshold), PROF_X / SHUF_X decomposition, paired
+                bootstrap & REML statistics, and world-model adapters (TD-MPC2, PlaNet, JEPA-WM, DINO-WM, LeWM).
+examples/       quickstart_pnse.py: runnable ~1 s CPU end-to-end 4-step PNSE practitioner demo.
 data/           Per-cell & per-episode summary CSVs, fitted M / V matrices (with SHA-256 sums),
                 and stored-episode fixtures for CPU verification.
 scripts/        reproduce_tables.py and fit_from_collection.py.

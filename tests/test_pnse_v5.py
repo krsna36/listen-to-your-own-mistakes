@@ -108,3 +108,16 @@ def test_price_with_check_charge():
     p1 = price(np.array([100.0]), np.array([10.0]), s=2.0, c_chk=3.5)
     assert np.isclose(p0[0], 80.0)
     assert np.isclose(p1[0], 73.0)
+
+
+def test_log_errors_and_tune_threshold_end_to_end():
+    env, pl = _ToyEnv(4), _ToyPlanner(4, hc=6)
+    eps = [run_episode(env, pl, ep, clock=3, T=30, hc=6, log_errors=True) for ep in range(6)]
+    assert all(e.errors is not None and e.errors.shape == (30, 4) for e in eps)
+    assert all(np.isnan(e.errors[0, 0]) and not np.isnan(e.errors[1, 0]) for e in eps)
+    fit = fit_pnse([e.errors for e in eps], [e.plan_t for e in eps], m=2, T=30)
+    valid = np.concatenate([e.errors[~np.isnan(e.errors[:, 0])] for e in eps], axis=0)
+    s0 = [pnse(v, fit["M"]) for v in valid]
+    tuned = bpwa.tune_threshold(env, pl, lambda: PNSEAlarm(M=fit["M"]), tune_eps=range(10, 16),
+                                target_plans=12.0, step0_signal=s0, T=30, hc=6)
+    assert tuned["theta"] > 0 and len(tuned["grid"]) >= 2

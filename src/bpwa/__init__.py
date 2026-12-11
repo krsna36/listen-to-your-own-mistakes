@@ -26,6 +26,7 @@ from .executor import (
 from .fit import fit_nis, fit_persistence, fit_pnse, norm_alignment_rho
 from .shuffle import price, prof_schedule, shuf_gaps, split
 from .signals import mw, own, pf, pnse, quadratic
+from .tuning import candidate_thresholds, interpolate, match, tune_threshold
 
 __version__ = "0.2.0"
 
@@ -40,9 +41,12 @@ __all__ = [
     "PFAlarm",
     "PNSEAlarm",
     "QuadraticAlarm",
+    "candidate_thresholds",
     "fit_nis",
     "fit_persistence",
     "fit_pnse",
+    "interpolate",
+    "match",
     "mw",
     "norm_alignment_rho",
     "own",
@@ -54,4 +58,5 @@ __all__ = [
     "run_episode",
     "shuf_gaps",
     "split",
+    "tune_threshold",
 ]
