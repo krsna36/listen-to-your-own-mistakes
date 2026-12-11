@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bpwa"
-version = "0.1.0"
+version = "0.3.0"
 description = "Alarms for cached-plan world-model planners: signals, fitting, executor, matched-plan tuning, SHUF replays, statistics."
 requires-python = ">=3.10"
 license = {text = "MIT"}

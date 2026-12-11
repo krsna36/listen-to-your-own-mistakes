@@ -14,6 +14,7 @@ from .executor import (
     AdaRePAlarm,
     BlendAlarm,
     CusumAlarm,
+    EMALag1Alarm,
     Episode,
     MWAlarm,
     NISAlarm,
@@ -23,17 +24,25 @@ from .executor import (
     QuadraticAlarm,
     run_episode,
 )
-from .fit import fit_nis, fit_persistence, fit_pnse, norm_alignment_rho
+from .fit import (
+    fit_lag0_covariance,
+    fit_nis,
+    fit_persistence,
+    fit_pnse,
+    frobenius_cosine_persistence_pca,
+    norm_alignment_rho,
+)
 from .shuffle import price, prof_schedule, shuf_gaps, split
 from .signals import mw, own, pf, pnse, quadratic
 from .tuning import candidate_thresholds, interpolate, match, tune_threshold
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "AdaRePAlarm",
     "BlendAlarm",
     "CusumAlarm",
+    "EMALag1Alarm",
     "Episode",
     "MWAlarm",
     "NISAlarm",
@@ -42,9 +51,11 @@ __all__ = [
     "PNSEAlarm",
     "QuadraticAlarm",
     "candidate_thresholds",
+    "fit_lag0_covariance",
     "fit_nis",
     "fit_persistence",
     "fit_pnse",
+    "frobenius_cosine_persistence_pca",
     "interpolate",
     "match",
     "mw",

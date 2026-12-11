@@ -153,6 +153,40 @@ def fit_nis(E_by_episode: Iterable[np.ndarray], plan_t_by_episode: Optional[Iter
     return {a: _inv_sqrt(np.asarray(v, dtype=np.float64)) for a, v in by_age.items() if v}
 
 
+def fit_lag0_covariance(E_by_episode: Iterable[np.ndarray]) -> dict:
+    """Fit unregularized lag-0 residual second-moment matrix Sigma and symmetric PSD square root Sigma^(1/2).
+
+    Used for the lag-0 PCA control metric Q = Sigma, scoring psi(e) = ||Sigma^(1/2) e||_2.
+    """
+    rows = []
+    for E in E_by_episode:
+        arr = np.asarray(E, dtype=np.float64)
+        ok = ~np.isnan(arr[:, 0])
+        if ok.any():
+            rows.append(arr[ok])
+    if not rows:
+        raise ValueError("no valid residual rows in E_by_episode")
+    X = np.concatenate(rows, axis=0)
+    sigma = (X.T @ X) / X.shape[0]
+    sigma = 0.5 * (sigma + sigma.T)
+    vals, vecs = np.linalg.eigh(sigma)
+    vals = np.maximum(vals, 0.0)
+    sigma_sqrt = (vecs * np.sqrt(vals)) @ vecs.T
+    return {"Sigma": sigma, "Sigma_sqrt": sigma_sqrt, "n_rows": int(X.shape[0])}
+
+
+def frobenius_cosine_persistence_pca(M: np.ndarray, Sigma: np.ndarray) -> float:
+    """Frobenius cosine cos_F(M^T M, Sigma) comparing PNSE's metric to lag-0 principal variance."""
+    A = np.asarray(M, dtype=np.float64)
+    A = A.T @ A
+    B = np.asarray(Sigma, dtype=np.float64)
+    na = float(np.linalg.norm(A, ord="fro"))
+    nb = float(np.linalg.norm(B, ord="fro"))
+    if na == 0.0 or nb == 0.0:
+        return float("nan")
+    return float(np.sum(A * B) / (na * nb))
+
+
 def column_match(Vref: np.ndarray, V: np.ndarray) -> Tuple[float, float]:
     """(minimum principal cosine, max |V sign - Vref|), sign-invariant per column as PF = ||V^T e|| is.
 

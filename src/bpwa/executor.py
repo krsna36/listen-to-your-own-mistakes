@@ -169,6 +169,28 @@ class CusumAlarm(OwnAlarm):
 
 
 @dataclass
+class EMALag1Alarm(OwnAlarm):
+    """Zero-fit lag-1 vector smoothing baseline: e_bar_t = 0.5 * (e_t + e_{t-1}), reset to e_t at age 1."""
+    _e_prev: Optional[np.ndarray] = None
+
+    def read(self, z, age):
+        e = S.error_vector(z, self.preds, age)
+        if e is None:
+            return None
+        e64 = np.asarray(e, dtype=np.float64).reshape(-1)
+        if age <= 1 or self._e_prev is None:
+            e_bar = e64
+        else:
+            e_bar = 0.5 * (e64 + self._e_prev)
+        self._e_prev = e64
+        return float(np.linalg.norm(e_bar))
+
+    def on_plan(self, z_plan, actions, preds):
+        super().on_plan(z_plan, actions, preds)
+        self._e_prev = None
+
+
+@dataclass
 class BlendAlarm(OwnAlarm):
     """The k-blend of own and a rival predictor of the same latents: ||z_t - (zhat_own + k (zhat_rival - zhat_own))||.
 
@@ -202,7 +224,8 @@ class Episode:
 
 def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = None, theta: Optional[float] = None,
                 clock: Optional[int] = None, gaps: Optional[Sequence[int]] = None, T: int = T_EP, hc: int = HC,
-                g_min: int = 1, log_errors: bool = False) -> Episode:
+                g_min: int = 1, log_errors: bool = False,
+                between_policy: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None) -> Episode:
     """One episode of the cached-plan executor.
 
     Exactly one of three modes:
@@ -212,6 +235,9 @@ def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = No
     g_min >= 1 enforces a minimum inter-event time (MIET); g_min = 1 is the unconstrained ET-MPC rule.
     Set log_errors=True to return the (T, d) float64 open-loop residual array (NaN at age 0) in Episode.errors,
     ready to pass straight into :func:`bpwa.fit.fit_pnse`.
+    Optional between_policy(obs, z) -> action executes a fast reactive policy prior (e.g., TD-MPC2 pi_0) on
+    non-replan ticks (age >= 1) while still monitoring deviation e_t = z_t - zhat_{t|tau} from the planner's
+    cached nominal rollout (System-1 + System-2 arbitration).
     """
     if sum(x is not None for x in (alarm, clock, gaps)) != 1:
         raise ValueError("exactly one of alarm, clock, gaps")
@@ -250,7 +276,10 @@ def run_episode(env: Env, planner: Planner, ep: int, alarm: Optional[Alarm] = No
             plan_t.append(t)
             if alarm is not None:
                 alarm.on_plan(z, cache, preds)
-        act = np.asarray(cache[age])
+        if age == 0 or between_policy is None:
+            act = np.asarray(cache[age])
+        else:
+            act = np.asarray(between_policy(obs, z))
         if hasattr(alarm, "set_prev_action"):
             alarm.set_prev_action(act)
         obs, r = env.step(act, t)

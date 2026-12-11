@@ -68,35 +68,45 @@ Training a monitor for accuracy strips systematic planner drift $d_{t|\tau}$, de
 
 In high-dimensional learned latents, unweighted Euclidean self-error ($Q = I$) still mixes compounding physical drift with transient representation jitter. Unifying zero-retraining offline latent triggers inside the quadratic family $\psi_Q(e_t) = (e_t^\top Q e_t)^{1/2}$:
 - **Statistical whitening** ($Q = \hat{\Sigma}^{-1}$ or $\hat{\Sigma}_m^{-1}$, pooled/per-age NIS) amplifies low-variance jitter and flattens the age-growing drift ramp.
-- **First-order critic-gradient sensitivity** ($Q_V = \mathbb{E}[J_Q^\top J_Q]$) weights instantaneous value sensitivity, including transient directions that self-damp.
-- **Predicted Next-Step Error (PNSE, ours)** fits one offline ridge lag-1 persistence map $\hat{M}$ from offline fixed-clock logs (zero rewards, zero labels, zero retraining):
+- **Lag-0 covariance / PCA** ($Q = \hat{\Sigma}$) weights high-variance axes without temporal dynamics—yet across all five tested TD-MPC2 tasks and pixel PlaNet, $\hat{M}^\top\hat{M}$ and $\hat{\Sigma}$ are **nearly orthogonal** ($\cos_F \in [0.006, 0.075]$), because high-variance latent axes still carry large transient jitter.
+- **Critic-gradient sensitivity** ($Q_V = \mathbb{E}[J_Q^\top J_Q]$ offline, or online `CRITIC_NOM` / `CRITIC_TICK` autograd) reacts to self-damping value perturbations offline and incurs heavy autograd latency online (`4.05 ms/tick` for `CRITIC_TICK`).
+- **Predicted Next-Step Error (PNSE, ours)** fits one offline ridge lag-1 persistence map $\hat{M}$ from fixed-clock logs (zero rewards, zero labels, zero critics, zero retraining):
 
 $$\hat{M} = \arg\min_{M} \sum_{(t,\tau)} \big\|e_{t+1}^{\mathrm{own}} - M e_t^{\mathrm{own}}\big\|_2^2 + \lambda \|M\|_F^2, \qquad \mathrm{PNSE}(e_t) = \|\hat{M} e_t\|_2.$$
 
-At test time, PNSE costs **one matrix-vector multiply** (`0.3 ms` peak on A100) and outperforms every competing metric and trigger class across TD-MPC2:
-- **Beats every rival class on `hopper-hop` ck2:** pooled NIS (**+184.9**), temporal CUSUM (**+115.8**), raw self-error (**+108.0**; **+63.1** pooled across ck2/ck3), matched-budget AdaReP (**+105.4**), equal-cost critic gradient $Q_V$ (**+27.6**), and rank-32 truncation (**+20.5**).
-- **Beats every rival class on `walker-run` ck2:** per-age NIS (**+12.3**), matched-budget AdaReP (**+3.8**), clean raw self-error (**+2.9** on ck2; **+1.4** pooled), critic gradient $Q_V$ (**+2.1**), and **out-of-distribution 50 N physical pushes** using the *push-free* $\hat{M}$ (**+6.9** charged, 0.4% fall rate).
-- **Real GPU speedup:** Sparse 3-iteration planning ($H=6$) delivers a **2.7–2.9x wall-clock speedup** over every-step 6-iteration planning on NVIDIA A100-80GB (**6.45–6.91 s** vs. **18.67 s/episode**). PNSE adds **+4.1%** overhead over raw self-error (`6.91 s` vs. `6.64 s`) while recovering **+108** return points on hopper and retaining **89.3%** (`hopper`), **97.1%** (`walker`), and **96.6%** (`cheetah`) of every-step return.
+At test time, PNSE costs **one matrix-vector multiply** (`0.08–0.09 ms/tick` GPU FP64 matvec; `0.3 ms` peak check on A100-80GB) and generalizes **across both TD-MPC2 and pixel PlaNet**:
+- **Beats every offline rival class—and compute-charged online critic backprop—on TD-MPC2 `hopper-hop`:** pooled NIS (**+184.9**), zero-fit temporal EMA (**+123.2**), CUSUM (**+115.8**), raw self-error (**+108.0**; **+63.1** pooled across ck2/ck3), matched-budget AdaReP (**+105.4**), **lag-0 PCA $Q=\hat{\Sigma}$ (+66.8)**, offline critic $Q_V$ (**+27.6**), rank-32 (**+20.5**), and **compute-charged per-tick online critic backprop (+9.8 at $s$, +63.3 at $2s$**; unpriced critic wins by +43.8 before charging its +26.7 plan-equivalents of autograd).
+- **Cross-architecture generalization on $64\times64$ pixel PlaNet `cartpole-swingup`** (CNN encoder, 230-d stochastic RSSM, cold-start CEM, zero critic, $n=200$ paired): $\cos_F(\hat{M}^\top\hat{M}, \hat{\Sigma}) = 0.006$, and PNSE beats raw self-error by **+107.7** and lag-0 PCA $Q=\hat{\Sigma}$ by **+74.4** (`cap=6`, price-robust at $2s$; **+70.3** vs. $Q=\hat{\Sigma}$ at `cap=12`).
+- **Multi-task TD-MPC2 & OOD pushes:** beats raw (**+13.2**) and $Q=\hat{\Sigma}$ (**+15.2**) on `hopper-hop-backwards`, beats raw (**+19.8**) on `walker-run-backwards`, and beats per-age NIS (**+12.3**), AdaReP (**+3.8**), clean raw (**+2.9**), $Q_V$ (**+2.1**), and **unseen 50 N physical pushes (+6.9)** on `walker-run`.
+- **Real GPU speedup:** Sparse 3-iteration planning ($H=6$) delivers a **2.7–2.9x wall-clock speedup** over every-step 6-iteration planning on NVIDIA A100-80GB (**6.45–6.91 s** vs. **18.67 s/episode**; PNSE runs in **6.91 s**, faster than 2-iter every-step `7.77 s` and per-tick critic `7.93 s`).
 
 <p align="center">
-  <img src="media/fig4_rivals.png" alt="PNSE vs. every rival trigger class across TD-MPC2 hopper-hop, walker-run, and unseen 50 N pushes" width="92%">
+  <img src="media/fig4_rivals.png" alt="PNSE metric hierarchy on TD-MPC2 hopper-hop and cross-architecture generalization across pixel PlaNet and TD-MPC2" width="92%">
 </p>
 
 ---
 
-### Part III — When to Trigger vs. Keep a Clock
+### Part III — System-1 ($\pi_0$) + System-2 Arbitration & When to Trigger vs. Keep a Clock
 
-Before closed-loop deployment, a single offline scalar—**data-weighted norm alignment** $\rho_M = \mathrm{corr}(\|\hat{M}e\|_2, \|e\|_2)$—identifies low-alignment regimes where PNSE shines (`hopper` ck2: $\rho_M = 0.855$) vs. high-alignment regimes where PNSE matches raw self-error (PlaNet `walker`: $0.988$; DINO-WM: $0.978$, equivalent within $\pm 4$ mm). Charging every trigger for its measured check latency yields a compute-honest deployment guide:
+When a world model also carries a fast reactive policy prior $\pi_0(z_t)$ (as in TD-MPC2), executing $\pi_0(z_t)$ on non-replan ticks while monitoring deviation $e_t^{\mathrm{own}}$ from MPPI's nominal rollout eliminates standalone $\pi_0$'s falls (`15–19%` -> `0.7–3.3%`): on `hopper-hop-backwards`, **PNSE+$\pi_0$ (`934.9`) beats `K3+pi0` by +94.2 charged and matches every-step `PUB` (`931.9`, 100.3%) on 1/3 of the plans** (tying `own+pi0` `936.2`); on `hopper-hop`, **PNSE+$\pi_0$ (`563.8`) reaches 95% of `PUB` and matches 2-iter `LITE2` (`567.5`)**.
 
-| Planner & Regime | Offline $\rho_M$ | Recommended Policy | Matched-Compute Evidence | Key Operational Trade-Off |
-|---|---|---|---|---|
-| **TD-MPC2 `hopper-hop`** | 0.86–0.92 | **PNSE ($\|\hat{M}e_t\|_2$)** | +63.1 vs. raw (pooled); 89.3% return on 36% time (2.70x GPU speedup) | 2-iter every-step gets 93.0% (2.3x lower peak latency, slower episode) |
-| **TD-MPC2 `walker-run`** | 0.95–0.96 | **PNSE ($\|\hat{M}e_t\|_2$)** | 97.1% return; beats raw clean (+1.4) & 50 N pushes (+6.9), NIS, AdaReP, $Q_V$ | Peak per-tick latency equals one full replan (37.7 ms) |
-| **TD-MPC2 `cheetah-run`** | 0.93–0.94 | **PNSE or 2-iter** | 96.6% return on 36% time; matches raw within 1% & ties 2-iter | Prefer 2-iter every-step when hard peak-latency cap binds |
-| **DINO-WM `reach-wall`** | 0.978 | **Raw self-error** | Beats clock hull (+5.2 mm), rival (+10.8 mm / +7.2 pp), MIET rival (+7.2 mm) | High alignment: PNSE statistically equivalent to raw self-error (-1.1 mm) |
-| **PlaNet (`walker`, `cheetah`)** | 0.97–0.99 | **Shaped / fixed clock** | 4-step clock beats unconstrained triggers by 40–89 pts; shaped clock +9.9 | Unbatched rollout check cost erodes gains; shallow CEM collapses |
-| **LeWM `Reacher`** | Neg. headroom | **5-step fixed clock** | 5-step hits 82% vs. 26% every-step; own and 5x rival equivalent | Frequent replanning harms receding-horizon CEM |
-| **Heavy obs. noise ($\sigma=0.05$)** | Jitter-dom. | **Clock or 2-iter** | Raw (-58.3) & CUSUM (-54.5) collapse; noisy PNSE recovers 83% (+48.4) | Still trails clock (-9.9) & 2-iter (+22.1 plan-eqs); hopper unstable |
+Before deployment, offline **norm alignment** $\rho_M = \mathrm{corr}(\|\hat{M}e\|_2, \|e\|_2)$ separates low-alignment PNSE wins (`hopper-back.` $0.648$, `hopper` $0.855$, PlaNet `cartpole` $0.919$) from high-alignment ties (PlaNet `walker` $0.988$, DINO-WM $0.978$), while physical stability boundaries identify where clocks or every-step planning remain essential:
+
+| Regime (5 Architectures, 10 Tasks) | Offline $\rho_M$ | Recommended Policy | Matched-Compute Evidence & Boundary |
+|---|---|---|---|
+| **TD-MPC2 + competent $\pi_0$ (`hoppers`)** | 0.65–0.86 | **Own / PNSE + $\pi_0$** | Matches `PUB` (`100.3%` back.) & `LITE2` (`95%` fwd.) on 1/3 plans |
+| **TD-MPC2 cached unstable (`hoppers`)** | 0.65–0.92 | **PNSE ($\|\hat{M}e_t\|_2$)** | +67 vs. PCA, +108 vs. raw, +10 vs. charged online critic (2.70x GPU speedup) |
+| **TD-MPC2 stable (`walker`, `cheetah`)** | 0.93–0.96 | **PNSE or 2-iter** | Beats raw (+1.4) & 50 N OOD pushes (+6.9); 2-iter when peak cap binds |
+| **DINO-WM `reach-wall`** | 0.978 | **Raw self-error** | Beats clock hull (+5.2 mm) & rival (+10.8 mm / +7.2 pp); PNSE equivalent |
+| **Cold-start pixel PlaNet (3 tasks)** | 0.92–0.99 | **Shaped / fixed clock** | PNSE beats raw by +108 on `cartpole`, yet `K4` beats all alarms (40–129 pts) |
+| **Gap cliff (`walker-run-backwards`)** | 0.967 | **Tight clock / 2-iter** | `K3` (`546`) beats $H_{\max}=6$ triggers (+255 charged); `LITE2` hits `735` |
+| **21-DoF Lyapunov floor (`humanoid-walk`)** | 0.852 | **Every-step `PUB`** | `PUB` (`911`, 0% falls) dwarfs `K2` (`279`), `LITE2` (`203`), `K3` (`73`), alarms (`44–52`) |
+| **Negative headroom (LeWM `Reacher`)** | Neg. headr. | **5-step fixed clock** | 5-step hits 82% vs. 26% every-step; own and 5x rival equivalent |
+| **Heavy obs. noise ($\sigma=0.05$)** | Jitter-dom. | **Clock or 2-iter** | Noisy PNSE recovers 83% of raw's collapse (+48.4); still trails clock (-9.9) |
+
+<p align="center">
+  <img src="media/fig_frugality.png" alt="Multi-task return spectrum with System-1+2 arbitration, cross-architecture rho_M law, and real A100-80GB GPU speedup" width="92%">
+</p>
 
 ---
 
