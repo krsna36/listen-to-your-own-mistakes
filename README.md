@@ -68,7 +68,7 @@ Training a monitor for accuracy strips systematic planner drift $d_{t|\tau}$, de
 
 In high-dimensional learned latents, unweighted Euclidean self-error ($Q = I$) still mixes compounding physical drift with transient representation jitter. Unifying zero-retraining offline latent triggers inside the quadratic family $\psi_Q(e_t) = (e_t^\top Q e_t)^{1/2}$:
 - **Statistical whitening** ($Q = \hat{\Sigma}^{-1}$ or $\hat{\Sigma}_m^{-1}$, pooled/per-age NIS) amplifies low-variance jitter and flattens the age-growing drift ramp.
-- **Lag-0 covariance / PCA** ($Q = \hat{\Sigma}$) weights high-variance axes without temporal dynamics—yet across all five tested TD-MPC2 tasks and pixel PlaNet, $\hat{M}^\top\hat{M}$ and $\hat{\Sigma}$ are **nearly orthogonal** ($\cos_F \in [0.006, 0.075]$), because high-variance latent axes still carry large transient jitter.
+- **Lag-0 covariance / PCA** ($Q = \hat{\Sigma}$) weights high-variance axes without temporal dynamics—yet across all five tested TD-MPC2 tasks and pixel PlaNet, $\hat{M}^\top\hat{M}$ and $\hat{\Sigma}$ are **nearly orthogonal** ($\cos_F \in [0.006, 0.097]$), because high-variance latent axes still carry large transient jitter.
 - **Critic-gradient sensitivity** ($Q_V = \mathbb{E}[J_Q^\top J_Q]$ offline, or online `CRITIC_NOM` / `CRITIC_TICK` autograd) reacts to self-damping value perturbations offline and incurs heavy autograd latency online (`4.05 ms/tick` for `CRITIC_TICK`).
 - **Predicted Next-Step Error (PNSE, ours)** fits one offline ridge lag-1 persistence map $\hat{M}$ from fixed-clock logs (zero rewards, zero labels, zero critics, zero retraining):
 
@@ -98,7 +98,7 @@ Before deployment, offline **norm alignment** $\rho_M = \mathrm{corr}(\|\hat{M}e
 | **TD-MPC2 cached unstable (`hoppers`)** | 0.65–0.92 | **PNSE ($\|\hat{M}e_t\|_2$)** | +67 vs. PCA, +108 vs. raw, +10 vs. charged online critic (2.70x GPU speedup) |
 | **TD-MPC2 stable (`walker`, `cheetah`)** | 0.93–0.96 | **PNSE or 2-iter** | Beats raw (+1.4) & 50 N OOD pushes (+6.9); 2-iter when peak cap binds |
 | **DINO-WM `reach-wall`** | 0.978 | **Raw self-error** | Beats clock hull (+5.2 mm) & rival (+10.8 mm / +7.2 pp); PNSE equivalent |
-| **Cold-start pixel PlaNet (3 tasks)** | 0.92–0.99 | **Shaped / fixed clock** | PNSE beats raw by +108 on `cartpole`, yet `K4` beats all alarms (40–129 pts) |
+| **Cold-start pixel PlaNet (3 tasks)** | 0.92–0.99 | **Shaped / fixed clock** | PNSE beats raw by +108 on `cartpole`; `K4` beats unconstrained alarms (40–129 pts) & shaped clock beats/ties bounded alarms |
 | **Gap cliff (`walker-run-backwards`)** | 0.967 | **Tight clock / 2-iter** | `K3` (`546`) beats $H_{\max}=6$ triggers (+255 charged); `LITE2` hits `735` |
 | **21-DoF Lyapunov floor (`humanoid-walk`)** | 0.852 | **Every-step `PUB`** | `PUB` (`911`, 0% falls) dwarfs `K2` (`279`), `LITE2` (`203`), `K3` (`73`), alarms (`44–52`) |
 | **Negative headroom (LeWM `Reacher`)** | Neg. headr. | **5-step fixed clock** | 5-step hits 82% vs. 26% every-step; own and 5x rival equivalent |
